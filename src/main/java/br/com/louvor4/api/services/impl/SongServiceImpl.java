@@ -25,6 +25,7 @@ import br.com.louvor4.entitlement.services.EntitlementService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -33,6 +34,8 @@ import java.util.stream.Collectors;
 
 @Service
 public class SongServiceImpl implements SongService {
+
+    private static final String DELETED_SONG_TITLE = "Música excluída";
 
     private final SongRepository songRepository;
     private final AudioFileRepository audioFileRepository;
@@ -76,7 +79,7 @@ public class SongServiceImpl implements SongService {
     @Override
     public SongDTO create(SongDTO createDto) {
         User creator = currentUserProvider.get();
-        long current = songRepository.countByUser_Id(creator.getId());
+        long current = songRepository.countByUser_IdAndDeletedAtIsNull(creator.getId());
         entitlementService.enforceLimit(creator.getId(), "max_songs", current);
         Song song = songMapper.toEntity(createDto);
         song.setUser(creator);
@@ -87,7 +90,7 @@ public class SongServiceImpl implements SongService {
     @Override
     public List<SongDTO> getSongsFromUser() {
         User user = currentUserProvider.get();
-        List<Song> songs = songRepository.getSongByUser_Id(user.getId());
+        List<Song> songs = songRepository.findByUser_IdAndDeletedAtIsNull(user.getId());
         return songs.stream().map(song -> {
             String referenceAudioUrl = audioFileRepository
                     .findBySong_IdAndType(song.getId(), AudioType.REFERENCE)
@@ -124,8 +127,7 @@ public class SongServiceImpl implements SongService {
             throw new ValidationException("Id da música é obrigatório para atualizar.");
         }
 
-        Song song = songRepository.getSongById(updateDto.id())
-                .orElseThrow(() -> new ValidationException("Música não encontrada."));
+        Song song = findActiveSong(updateDto.id());
 
         song.setTitle(updateDto.title());
         song.setArtist(updateDto.artist());
@@ -180,8 +182,7 @@ public class SongServiceImpl implements SongService {
     @Override
     @Transactional
     public SongDTO assignCategories(UUID songId, Set<UUID> categoryIds) {
-        Song song = songRepository.getSongById(songId)
-                .orElseThrow(() -> new ValidationException("Música não encontrada."));
+        Song song = findActiveSong(songId);
 
         Set<UUID> ids = categoryIds == null ? Set.of() : categoryIds;
         Set<SongCategory> categories = new HashSet<>(songCategoryRepository.findAllById(ids));
@@ -200,21 +201,27 @@ public class SongServiceImpl implements SongService {
     @Override
     @Transactional
     public void delete(UUID songId) {
-        Song song = songRepository.getSongById(songId)
-                .orElseThrow(() -> new ValidationException("Música não encontrada."));
+        Song song = findActiveSong(songId);
 
         boolean usedInMedley = medleyItemRepository.existsBySong_Id(songId);
         boolean usedInEventSong = eventSongRepository.existsBySongId(songId);
         boolean usedInEventSetlist = eventSetlistItemRepository.existsBySong_Id(songId);
 
-        if (usedInMedley || usedInEventSong || usedInEventSetlist) {
-            throw new ValidationException(
-                    "Não é possível excluir esta música: ela está sendo usada em um medley ou em um evento."
-            );
+        audioFileRepository.deleteBySong_Id(songId);
+
+        if (!usedInMedley && !usedInEventSong && !usedInEventSetlist) {
+            songRepository.delete(song);
+            return;
         }
 
-        audioFileRepository.deleteBySong_Id(songId);
-        songRepository.delete(song);
+        // Referenciada: mantém o registro para não quebrar eventos/medleys, mas apaga o conteúdo.
+        songRepository.deleteCategoryAssignments(songId);
+        songRepository.anonymizeAsDeleted(songId, DELETED_SONG_TITLE, LocalDateTime.now());
+    }
+
+    private Song findActiveSong(UUID songId) {
+        return songRepository.findByIdAndDeletedAtIsNull(songId)
+                .orElseThrow(() -> new ValidationException("Música não encontrada."));
     }
 
     @Override
@@ -227,8 +234,7 @@ public class SongServiceImpl implements SongService {
 
     @Override
     public SongLyricsDTO updateLyrics(UUID songId, String lyrics) {
-        Song song = songRepository.getSongById(songId)
-                .orElseThrow(() -> new ValidationException("Música não encontrada."));
+        Song song = findActiveSong(songId);
 
         song.setLyrics(lyrics);
         Song saved = songRepository.save(song);
@@ -245,8 +251,7 @@ public class SongServiceImpl implements SongService {
 
     @Override
     public ChordSheetDTO updateChordSheet(UUID songId, String chordSheetJson) {
-        Song song = songRepository.getSongById(songId)
-                .orElseThrow(() -> new ValidationException("Música não encontrada."));
+        Song song = findActiveSong(songId);
 
         chordSheetValidation.validate(chordSheetJson);
 
@@ -257,8 +262,7 @@ public class SongServiceImpl implements SongService {
 
     @Override
     public void deleteChordSheet(UUID songId) {
-        Song song = songRepository.getSongById(songId)
-                .orElseThrow(() -> new ValidationException("Música não encontrada."));
+        Song song = findActiveSong(songId);
 
         song.setChordSheetJson(null);
         songRepository.save(song);
@@ -271,8 +275,7 @@ public class SongServiceImpl implements SongService {
 
     @Override
     public ChordSheetEditPermissionDTO updateChordSheetEditPermission(UUID songId, boolean editPermission) {
-        Song song = songRepository.getSongById(songId)
-                .orElseThrow(() -> new ValidationException("Música não encontrada."));
+        Song song = findActiveSong(songId);
 
         song.setEditChordSheetPermission(editPermission);
         Song saved = songRepository.save(song);

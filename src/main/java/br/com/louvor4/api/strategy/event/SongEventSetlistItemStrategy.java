@@ -27,7 +27,7 @@ public class SongEventSetlistItemStrategy implements EventSetlistItemStrategy {
     @Override
     public EventSetlistItem create(UUID itemId, EventParticipant participant, Integer sequence) {
 
-        Song song = songRepository.findById(itemId)
+        Song song = songRepository.findByIdAndDeletedAtIsNull(itemId)
                 .orElseThrow(() ->
                         new NotFoundException("Música não encontrada: " + itemId));
 

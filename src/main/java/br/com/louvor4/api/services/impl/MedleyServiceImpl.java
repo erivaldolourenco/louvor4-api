@@ -71,6 +71,7 @@ public class MedleyServiceImpl implements MedleyService {
 
         Map<UUID, Song> songsById = songRepository.findAllById(songIds)
                 .stream()
+                .filter(song -> !song.isDeleted())
                 .collect(Collectors.toMap(Song::getId, Function.identity()));
 
         if (songsById.size() != new HashSet<>(songIds).size()) {
@@ -120,8 +121,13 @@ public class MedleyServiceImpl implements MedleyService {
                 .map(CreateMedleyItemRequest::songId)
                 .toList();
 
+        // Música excluída só é aceita se já estava no medley (o usuário pode salvar sem removê-la).
+        Set<UUID> currentSongIds = medley.getItems().stream()
+                .map(item -> item.getSong().getId())
+                .collect(Collectors.toSet());
         Map<UUID, Song> songsById = songRepository.findAllById(songIds)
                 .stream()
+                .filter(song -> !song.isDeleted() || currentSongIds.contains(song.getId()))
                 .collect(Collectors.toMap(Song::getId, Function.identity()));
 
         if (songsById.size() != new HashSet<>(songIds).size()) {

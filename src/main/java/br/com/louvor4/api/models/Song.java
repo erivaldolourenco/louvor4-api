@@ -14,6 +14,12 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * Exclusão: se a música não é usada em nenhum evento/medley, o registro é apagado. Se é usada,
+ * ela é "anonimizada" no lugar (título "Música excluída", demais dados nulos, deleted_at
+ * preenchido) — assim todo repertório/medley que a referencia passa a exibir isso sem quebrar.
+ * Sem @SQLRestriction: o lazy loading de EventSetlistItem/MedleyItem.song precisa achar o registro.
+ */
 @Entity
 @Table(
         name = "songs",
@@ -35,7 +41,7 @@ public class Song implements SongData {
 
     @NotBlank
     @Size(min = 3, max = 150)
-    @Column(name = "artist", nullable = false, length = 150)
+    @Column(name = "artist", length = 150)
     private String artist;
 
     @NotBlank
@@ -46,7 +52,7 @@ public class Song implements SongData {
     @NotBlank
     @Size(max = 5)
     @Pattern(regexp = "^[A-G](#|b)?m?$", message = "Tom inválido. Use C, D, E, F, G, A ou B com #, b e/ou m.")
-    @Column(name = "musical_key", nullable = false, length = 5)
+    @Column(name = "musical_key", length = 5)
     private String key;
 
     @Column(name = "bpm")
@@ -96,6 +102,9 @@ public class Song implements SongData {
 
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
 
     @PrePersist
     void prePersist() {
@@ -233,6 +242,14 @@ public class Song implements SongData {
 
     public void setEditChordSheetPermission(Boolean editChordSheetPermission) {
         this.editChordSheetPermission = editChordSheetPermission;
+    }
+
+    public LocalDateTime getDeletedAt() {
+        return deletedAt;
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
     }
 
     public Set<SongCategory> getCategories() {

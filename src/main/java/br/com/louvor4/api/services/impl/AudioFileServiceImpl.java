@@ -47,7 +47,7 @@ public class AudioFileServiceImpl implements AudioFileService {
     @Transactional
     @RequiresPlan(feature = "upload_audio")
     public AudioFileDTO uploadSongAudio(UUID songId, AudioType type, MultipartFile file) {
-        Song song = songRepository.getSongById(songId)
+        Song song = songRepository.findByIdAndDeletedAtIsNull(songId)
                 .orElseThrow(() -> new NotFoundException("Música não encontrada."));
 
         validateFile(file);
